@@ -1,0 +1,188 @@
+{
+  "name": "Veille IA & Régulation (FR) — Studi — Hebdo",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [1],
+              "triggerAtHour": 8,
+              "triggerAtMinute": 30
+            }
+          ]
+        },
+        "timezone": "Europe/Paris"
+      },
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [240, 260]
+    },
+    {
+      "parameters": {
+        "keepOnlySet": true,
+        "values": {
+          "array": [
+            {
+              "name": "feeds",
+              "value": [
+                {
+                  "name": "Régulation IA UE/France",
+                  "url": "https://news.google.com/rss/search?q=(r%C3%A8glement%20OR%20loi%20OR%20d%C3%A9cret%20OR%20directive)%20(IA%20OR%20intelligence%20artificielle)%20(UE%20OR%20Europe%20OR%20France)%20when:7d&hl=fr&gl=FR&ceid=FR:fr"
+                },
+                {
+                  "name": "AI Act / conformité",
+                  "url": "https://news.google.com/rss/search?q=(%22AI%20Act%22%20OR%20%22r%C3%A8glement%20sur%20l%27IA%22%20OR%20%22acte%20sur%20l%27IA%22)%20when:7d&hl=fr&gl=FR&ceid=FR:fr"
+                },
+                {
+                  "name": "CNIL / RGPD + IA",
+                  "url": "https://news.google.com/rss/search?q=(CNIL%20OR%20RGPD)%20(IA%20OR%20%22intelligence%20artificielle%22)%20when:7d&hl=fr&gl=FR&ceid=FR:fr"
+                },
+                {
+                  "name": "Éducation + conformité / données",
+                  "url": "https://news.google.com/rss/search?q=(%C3%A9ducation%20OR%20enseignement%20OR%20universit%C3%A9%20OR%20%C3%A9cole)%20(RGPD%20OR%20CNIL%20OR%20donn%C3%A9es%20personnelles%20OR%20conformit%C3%A9)%20when:7d&hl=fr&gl=FR&ceid=FR:fr"
+                },
+                {
+                  "name": "Droits d’auteur / PI + IA générative",
+                  "url": "https://news.google.com/rss/search?q=(%22droits%20d%27auteur%22%20OR%20copyright%20OR%20%22propri%C3%A9t%C3%A9%20intellectuelle%22)%20(IA%20OR%20%22IA%20g%C3%A9n%C3%A9rative%22)%20when:7d&hl=fr&gl=FR&ceid=FR:fr"
+                },
+                {
+                  "name": "Sanctions / jurisprudence IA-RGPD",
+                  "url": "https://news.google.com/rss/search?q=(sanction%20OR%20amende%20OR%20jurisprudence%20OR%20proc%C3%A8s)%20(IA%20OR%20RGPD%20OR%20CNIL)%20when:7d&hl=fr&gl=FR&ceid=FR:fr"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "name": "Set (Feeds)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [480, 260]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "feeds"
+      },
+      "name": "Split Out Items (Feeds)",
+      "type": "n8n-nodes-base.splitOutItems",
+      "typeVersion": 1,
+      "position": [720, 260]
+    },
+    {
+      "parameters": {
+        "url": "={{$json.url}}"
+      },
+      "name": "RSS Read",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1,
+      "position": [960, 260]
+    },
+    {
+      "parameters": {
+        "jsCode": "function toTs(d) {\n  const t = Date.parse(d);\n  return Number.isFinite(t) ? t : 0;\n}\n\nconst now = Date.now();\nconst sevenDaysMs = 7 * 24 * 60 * 60 * 1000;\nconst minTs = now - sevenDaysMs;\n\nconst compliance = [\n  /\\b(ai act|règlement|regulation|loi|décret|directive|commission|parlement|gouvernement|ministère)\\b/i,\n  /\\b(cnil|rgpd|gdpr|données personnelles|privacy|protection des données)\\b/i,\n  /\\b(conformité|compliance|audit|contrôle|amende|sanction|mise en demeure)\\b/i,\n  /\\b(copyright|droits d’auteur|propriété intellectuelle|licence|ayant[s-]?droit)\\b/i,\n];\n\nconst education = [\n  /\\b(éducation|enseignement|école|université|étudiant|apprentissage|pédagogie)\\b/i,\n  /\\b(e-?learning|formation en ligne|lms|plateforme de formation|edtech)\\b/i,\n];\n\nconst aiCore = [\n  /\\b(intelligence artificielle|ia|ia générative|générative)\\b/i,\n  /\\b(llm|large language model|openai|anthropic|mistral|gemini|llama|gpt)\\b/i,\n];\n\nfunction scoreText(text) {\n  let s = 0;\n  for (const re of compliance) if (re.test(text)) s += 6;\n  for (const re of aiCore) if (re.test(text)) s += 3;\n  for (const re of education) if (re.test(text)) s += 4;\n\n  const hasCompliance = compliance.some(re => re.test(text));\n  const hasEdu = education.some(re => re.test(text));\n  if (hasCompliance && hasEdu) s += 6;\n\n  return s;\n}\n\nconst seen = new Set();\nconst cleaned = [];\n\nfor (const item of items) {\n  const j = item.json || {};\n  const title = (j.title || \"\").trim();\n  const link = (j.link || j.url || \"\").trim();\n  const pubDate = j.isoDate || j.pubDate || j.published || j.date || \"\";\n  const ts = toTs(pubDate);\n\n  if (ts && ts < minTs) continue;\n\n  const key = (link || title).toLowerCase();\n  if (!key || seen.has(key)) continue;\n  seen.add(key);\n\n  const text = `${title} ${(j.contentSnippet || \"\")} ${(j.content || \"\")}`.slice(0, 8000);\n  const score = scoreText(text);\n\n  cleaned.push({\n    title,\n    link,\n    source: j.creator || j.author || j[\"dc:creator\"] || \"\",\n    published: ts ? new Date(ts).toISOString() : pubDate,\n    snippet: (j.contentSnippet || \"\").slice(0, 400),\n    score,\n  });\n}\n\ncleaned.sort((a, b) => (b.score - a.score) || (toTs(b.published) - toTs(a.published)));\n\nconst maxItems = 10;\nconst minItems = 5;\n\nconst strong = cleaned.filter(x => x.score >= 10);\nlet selected = strong.slice(0, maxItems);\n\nif (selected.length < minItems) {\n  const remaining = cleaned.filter(x => !selected.includes(x));\n  selected = selected.concat(remaining.slice(0, minItems - selected.length));\n}\n\nselected = selected.slice(0, maxItems);\nreturn selected.map(x => ({ json: x }));\n"
+      },
+      "name": "Dédup + Scoring + Top 5–10",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1200, 260]
+    },
+    {
+      "parameters": {
+        "jsCode": "function esc(s) {\n  return String(s || \"\")\n    .replaceAll(\"&\", \"&amp;\")\n    .replaceAll(\"<\", \"&lt;\")\n    .replaceAll(\">\", \"&gt;\");\n}\n\nconst weekNumber = $now.weekNumber;\nconst dateLabel = $now.format(\"DD/MM/YYYY\");\n\nconst rows = items.map((it, idx) => {\n  const j = it.json || {};\n  const line = `Résumé: ${j.snippet || \"\"}`;\n\n  return `\n  <div style=\"margin: 0 0 16px 0; padding: 12px; border: 1px solid #e5e7eb; border-radius: 10px;\">\n    <div style=\"font-size: 13px; color: #6b7280; margin-bottom: 6px;\">#${idx + 1} — Score: ${esc(j.score)} — ${esc(j.published)}</div>\n    <div style=\"font-size: 16px; font-weight: 700; margin-bottom: 6px;\">\n      <a href=\"${esc(j.link)}\" style=\"text-decoration: none;\">${esc(j.title)}</a>\n    </div>\n    <div style=\"font-size: 14px; color: #111827; white-space: pre-wrap;\">${esc(line)}</div>\n    <div style=\"font-size: 12px; color: #6b7280; margin-top: 8px;\">Source: ${esc(j.source || \"Google News (agrégation)\")}</div>\n  </div>`;\n}).join(\"\\n\");\n\nconst html = `\n<div style=\"font-family: Arial, sans-serif; line-height: 1.4;\">\n  <h2 style=\"margin: 0 0 12px 0;\">Veille hebdomadaire IA & Régulation (FR) — Semaine ${esc(weekNumber)} (${esc(dateLabel)})</h2>\n  <p style=\"margin: 0 0 16px 0; color: #374151;\">\n    Sélection de ${items.length} actualité(s) priorisées conformité/régulation, avec un prisme éducation/e-learning.\n  </p>\n  ${rows}\n  <p style=\"margin-top: 18px; font-size: 12px; color: #6b7280;\">\n    Généré automatiquement via n8n (Schedule → RSS → scoring → Gmail).\n  </p>\n</div>`;\n\nreturn [{\n  json: {\n    subject: `[Studi] Veille hebdomadaire IA & Régulation — Semaine ${weekNumber} (${dateLabel})`,\n    html\n  }\n}];\n"
+      },
+      "name": "Assembler Email HTML",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1440, 260]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "to": "pablo.ruisi@studi.fr, nicola.cocco@studi.fr",
+        "subject": "={{$json.subject}}",
+        "emailType": "html",
+        "message": "={{$json.html}}"
+      },
+      "name": "Gmail — Envoyer",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2,
+      "position": [1680, 260]
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Set (Feeds)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set (Feeds)": {
+      "main": [
+        [
+          {
+            "node": "Split Out Items (Feeds)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Out Items (Feeds)": {
+      "main": [
+        [
+          {
+            "node": "RSS Read",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RSS Read": {
+      "main": [
+        [
+          {
+            "node": "Dédup + Scoring + Top 5–10",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dédup + Scoring + Top 5–10": {
+      "main": [
+        [
+          {
+            "node": "Assembler Email HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assembler Email HTML": {
+      "main": [
+        [
+          {
+            "node": "Gmail — Envoyer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "timezone": "Europe/Paris"
+  }
+}
